@@ -1,0 +1,1117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta property="og:title" content="🐰🎯🐷 bunny sling">
+<meta property="og:description" content="fling fluffy bunnies, hug all the sleepy piglets. 18 tiny levels of soft chaos-free fun.">
+<title>bunny sling 🐰</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#aee6ff;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;
+    font-family:-apple-system,"Segoe UI",system-ui,sans-serif}
+  canvas{display:block;position:fixed;left:0;top:0;touch-action:none}
+  #rot{display:none;position:fixed;inset:0;z-index:10;background:linear-gradient(#ffd9ec,#aee6ff);
+    color:#5a4a58;text-align:center;flex-direction:column;justify-content:center;align-items:center;font-size:22px}
+  #rot .b{font-size:64px;animation:sway 1.6s ease-in-out infinite}
+  @keyframes sway{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(78deg)}}
+  @media (orientation:portrait){ #rot{display:flex} }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="rot"><div class="b">🐰</div><div>turn me sideways!</div><div style="font-size:15px;opacity:.7;margin-top:8px">this little game likes to lie down 🐷</div></div>
+<script src="matter.min.js"></script>
+<script>
+'use strict';
+/* ============ bunny sling — game 3 in the bunny ♥ piglet series ============ */
+const {Engine, Bodies, Body, Composite, Events, Sleeping} = Matter;
+
+/* ---------- world constants ---------- */
+const WW = 1600;            // world width
+const GROUND = 700;         // world y of ground surface
+const G_TICK = 0.2777;      // gravity gained per 60hz tick (matter: g*0.001*dt^2)
+const SLING = {x:175, y:GROUND-118};
+const MAX_PULL = 112, MAX_SPEED = 23;
+const PIG_W = 38, PIG_H = 36;
+
+/* ---------- canvas ---------- */
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let cw=0, ch=0, dpr=1, scale=1, camTop=0;
+function resize(){
+  dpr = Math.min(window.devicePixelRatio||1, 2.5);
+  cw = window.innerWidth; ch = window.innerHeight;
+  cv.width = Math.round(cw*dpr); cv.height = Math.round(ch*dpr);
+  cv.style.width = cw+'px'; cv.style.height = ch+'px';
+  scale = cw/WW;
+  camTop = GROUND + 64 - ch/scale;
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', ()=>setTimeout(resize,120));
+resize();
+const SX = x => x*scale, SY = y => (y-camTop)*scale;      // world -> screen
+const WXp = px => px/scale, WYp = py => py/scale + camTop; // screen -> world
+
+/* ---------- save ---------- */
+let save = {unlocked:1, hugs:0, mute:false};
+try{ const s = JSON.parse(localStorage.getItem('bp_sling')); if(s && s.unlocked) save = Object.assign(save,s); }catch(e){}
+function persist(){ try{ localStorage.setItem('bp_sling', JSON.stringify(save)); }catch(e){} }
+
+/* ---------- audio ---------- */
+let ac=null, master=null;
+function audioInit(){
+  if(ac) return;
+  try{
+    ac = new (window.AudioContext||window.webkitAudioContext)();
+    master = ac.createGain(); master.gain.value = 0.45; master.connect(ac.destination);
+  }catch(e){}
+}
+function tone(f0,f1,dur,type,vol,when){
+  if(!ac||save.mute) return;
+  const t0 = ac.currentTime + (when||0);
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type||'sine'; o.frequency.setValueAtTime(f0,t0);
+  if(f1) o.frequency.exponentialRampToValueAtTime(Math.max(f1,1),t0+dur);
+  g.gain.setValueAtTime(vol||0.2, t0);
+  g.gain.exponentialRampToValueAtTime(0.001, t0+dur);
+  o.connect(g); g.connect(master); o.start(t0); o.stop(t0+dur+0.02);
+}
+function noiseHit(vol,dur,freq){
+  if(!ac||save.mute) return;
+  const n = ac.sampleRate*dur, buf = ac.createBuffer(1,n,ac.sampleRate), d = buf.getChannelData(0);
+  for(let i=0;i<n;i++) d[i] = (Math.random()*2-1)*(1-i/n);
+  const src = ac.createBufferSource(); src.buffer = buf;
+  const f = ac.createBiquadFilter(); f.type='lowpass'; f.frequency.value = freq||500;
+  const g = ac.createGain(); g.gain.value = vol||0.25;
+  src.connect(f); f.connect(g); g.connect(master); src.start();
+}
+const sfx = {
+  ui(){ tone(520,660,0.09,'sine',0.15); },
+  boing(){ tone(150,340,0.16,'triangle',0.3); tone(300,560,0.14,'sine',0.12,0.02); },
+  dash(){ tone(500,1300,0.18,'sawtooth',0.1); },
+  thump(){ tone(120,55,0.25,'sine',0.4); noiseHit(0.2,0.15,300); },
+  thud(v){ tone(110,70,0.12,'sine',Math.min(0.3,v*0.04)); noiseHit(Math.min(0.2,v*0.03),0.08,420); },
+  crack(){ noiseHit(0.3,0.16,900); tone(300,140,0.1,'square',0.08); },
+  giggle(){ tone(660,720,0.09,'sine',0.22); tone(880,940,0.09,'sine',0.22,0.09); tone(1180,1240,0.12,'sine',0.18,0.18); },
+  chime(){ [523,659,784,1047].forEach((f,i)=>tone(f,f,0.5,'sine',0.16,i*0.13)); },
+  soft(){ tone(392,392,0.3,'sine',0.12); tone(494,494,0.3,'sine',0.1,0.15); }
+};
+
+/* ---------- themes (6 scenes x 3 levels) ---------- */
+const THEMES = [
+ {name:'meadow',  skyA:'#aee6ff', skyB:'#eafce8', hillA:'#bfe8a4', hillB:'#a6dd8e', grA:'#8fd97a', grB:'#77c465', sun:'#ffe9a8', amb:'butterfly'},
+ {name:'blossom', skyA:'#ffd9ec', skyB:'#fff5f0', hillA:'#ffc9de', hillB:'#f7b7d2', grA:'#a2dd8c', grB:'#8ccc78', sun:'#fff0c9', amb:'petal'},
+ {name:'beach',   skyA:'#9fdcff', skyB:'#fff2c9', hillA:'#8fd8e8', hillB:'#7fcede', grA:'#ffe0a6', grB:'#f2cd8b', sun:'#fff3b0', amb:'bubble'},
+ {name:'autumn',  skyA:'#ffd9a0', skyB:'#ffeccd', hillA:'#eab070', hillB:'#dfa161', grA:'#d9a55e', grB:'#c8934f', sun:'#ffdf9e', amb:'leaf'},
+ {name:'dusk',    skyA:'#6d5fa8', skyB:'#ff9fb2', hillA:'#8f7fc4', hillB:'#7d6cb4', grA:'#7fae6f', grB:'#6c9a5e', sun:null, amb:'firefly'},
+ {name:'night',   skyA:'#1e2a5e', skyB:'#4a4f8f', hillA:'#2f3a70', hillB:'#28325f', grA:'#4a7a5e', grB:'#3d6a50', sun:null, amb:'firefly'}
+];
+const themeFor = lvl => THEMES[Math.min(5, Math.floor((lvl-1)/3))];
+function sr(i){ const x = Math.sin(i*127.13 + 7.7)*43758.545; return x - Math.floor(x); } // seeded rand
+
+/* ---------- materials ---------- */
+const MATS = {
+  h:{fill:'#ffd77e', edge:'#e3b458', density:0.0009, brk:5.6,  name:'hay'},
+  w:{fill:'#d9a066', edge:'#b97f46', density:0.0013, brk:10.5, name:'wood'},
+  s:{fill:'#cfd4e8', edge:'#a5abc9', density:0.0022, brk:1e9,  name:'stone'}
+};
+
+/* ---------- level definitions ---------- */
+/* small builder DSL: coords use cx + "bottom" y so stacks are easy */
+function buildLevels(){
+  const Ls = [];
+  let cur;
+  const L   = (name,bun,msg)=>{ cur = {name, bunnies:bun.split(''), msg, blocks:[], piglets:[]}; Ls.push(cur); };
+  const blk = (m,cx,bot,w,h,ang)=>{ cur.blocks.push({m,x:cx,y:bot-h/2,w,h,ang:ang||0}); return bot-h; };
+  const pig = (cx,bot)=>{ cur.piglets.push({x:cx, y:bot-PIG_H/2}); };
+  const crate = (m,cx,bot,s)=> blk(m,cx,bot,s,s);
+  const post  = (m,cx,bot,h)=> blk(m,cx,bot,26,h);
+  const plank = (m,cx,bot,len)=> blk(m,cx,bot,len,22);
+  const table = (m,cx,bot,span,h)=>{ post(m,cx-span/2,bot,h); post(m,cx+span/2,bot,h); return plank(m,cx,bot-h,span+64); };
+
+  /* -- meadow 1-3 -- */
+  L('first hello','fff','two piglets, two hugs. that was easy 💗');
+  pig(980,GROUND);
+  { const t = crate('h',1200,GROUND,56); pig(1200,t); }
+
+  L('the picnic table','fff','picnics are better with bunnies 🌼');
+  { const top = table('w',1060,GROUND,170,112); pig(1060,GROUND); pig(1060,top); }
+
+  L('haystack morning','ffff','the hay tickled everyone awake ☀️');
+  crate('h',1000,GROUND,56); crate('h',1058,GROUND,56); crate('h',1116,GROUND,56);
+  { crate('h',1029,GROUND-56,56); const t=crate('h',1087,GROUND-56,56); pig(1058,GROUND-112); }
+  crate('h',1290,GROUND,56); pig(1360,GROUND);
+
+  /* -- blossom 4-6 -- */
+  L('blossom balcony','ffff','petals for everyone 🌸');
+  { const f1 = table('w',1080,GROUND,240,116); pig(1080,GROUND);
+    const f2 = table('w',1080,f1,130,98); pig(1080,f2); }
+
+  L('petal towers','ffff','tall towers, taller hugs 🌷');
+  { let b=GROUND; b=crate('w',950,b,56); b=crate('w',950,b,56); b=crate('h',950,b,56); pig(950,b); }
+  pig(1110,GROUND);
+  { let b=GROUND; b=crate('w',1270,b,56); b=crate('w',1270,b,56); b=crate('h',1270,b,56); pig(1270,b); }
+
+  L('the hay door','ffff','knock knock. hug delivery 🚪');
+  { crate('s',1240,GROUND,54); crate('s',1240,GROUND-54,54);          // back wall
+    plank('w',1130,GROUND-108,290);                                   // wood roof (breakable)
+    crate('h',1020,GROUND,54); crate('h',1020,GROUND-54,54);          // hay door
+    pig(1130,GROUND);                                                 // inside
+    pig(1380,GROUND); }                                               // behind, arc over
+
+  /* -- beach 7-9 -- */
+  L('seaside far away','fzz','zoom! the far piglet felt the breeze 🌊');
+  { const t=crate('h',1080,GROUND,56); pig(1080,t); }
+  crate('s',1350,GROUND,54); crate('s',1350,GROUND-54,54);
+  pig(1480,GROUND);
+
+  L('sandcastle spire','fzzz','the tallest hug on the beach 🏖️');
+  { let b=GROUND; b=crate('s',1150,b,56); b=crate('s',1150,b,56); b=crate('w',1150,b,56); b=crate('h',1150,b,56); pig(1150,b); }
+  pig(1330,GROUND);
+
+  L('tide pools','ffzz','three pools, three snoozy piglets 🐚');
+  { const t1 = table('w',940,GROUND,120,86); pig(940,GROUND);
+    const t2 = table('h',1160,GROUND,120,86); pig(1160,t2);
+    const t3 = table('w',1380,GROUND,120,86); pig(1380,GROUND); }
+
+  /* -- autumn 10-12 -- */
+  L('the seesaw','ffz','wheee! seesaws make friends fly 🍂');
+  { crate('s',1150,GROUND,56); plank('w',1150,GROUND-56,330); pig(1290,GROUND-78); }
+  { post('h',920,GROUND,80); post('h',1030,GROUND,80); plank('h',975,GROUND-80,180); pig(975,GROUND); }
+
+  L('leaf-pile lodge','fzzff','the lodge is now a cuddle pile 🍁');
+  { post('w',960,GROUND,110); post('w',1160,GROUND,110); const r=plank('w',1060,GROUND-110,280);
+    pig(1060,GROUND);
+    crate('h',1010,r,50); crate('h',1110,r,50); const t=plank('h',1060,r-50,170); pig(1060,t); }
+  pig(1345,GROUND);
+
+  L('acorn attic','zzff','sneaky bunnies find every nook 🌰');
+  { post('h',1140,GROUND,110);                                        // weak hay beam — break it!
+    post('s',1320,GROUND,110);
+    plank('s',1230,GROUND-110,260);                                   // stone roof
+    pig(1230,GROUND);                                                 // tucked inside
+    pig(1230,GROUND-132); }                                           // napping on the roof
+
+  /* -- dusk 13-15 -- */
+  L('dusk knock-knock','bff','biggie says hello very sincerely 🌆');
+  { crate('s',1060,GROUND,54); crate('s',1060,GROUND-54,54); crate('s',1060,GROUND-108,54);
+    pig(1150,GROUND); }
+  { const t=crate('h',1330,GROUND,56); pig(1330,t); }
+
+  L('starlit bunker','bzfb','no bunker can keep a hug out ⭐');
+  { crate('s',1080,GROUND,54); crate('s',1080,GROUND-54,54);
+    crate('s',1300,GROUND,54); crate('s',1300,GROUND-54,54);
+    plank('h',1190,GROUND-108,300);                                   // hay roof — thump it
+    pig(1190,GROUND);
+    pig(1080,GROUND-108-22); }
+
+  L('twilight towers','bzfzf','twilight is for tower cuddles 💜');
+  { let b=GROUND; b=crate('w',980,b,56); b=crate('w',980,b,56); }
+  { let b=GROUND; b=crate('w',1360,b,56); b=crate('w',1360,b,56); }
+  plank('w',1170,GROUND-112,430);                                     // bridge across both towers
+  pig(1170,GROUND-134);                                               // on the bridge
+  pig(1170,GROUND);                                                   // under the bridge
+  pig(880,GROUND); pig(1460,GROUND);
+
+  /* -- night 16-18 -- */
+  L('moonlit meadow','fzbz','moonlight naps, moonlight hugs 🌙');
+  { const t=table('w',920,GROUND,130,90); pig(920,GROUND); }
+  { let b=GROUND; b=crate('w',1180,b,56); b=crate('w',1180,b,56); b=crate('h',1180,b,56); pig(1180,b); }
+  crate('s',1400,GROUND,54); crate('s',1400,GROUND-54,54); pig(1500,GROUND);
+
+  L('snowfort','bbzzf','the fort surrendered to fluff ❄️');
+  { crate('s',1000,GROUND,54); crate('s',1000,GROUND-54,54);
+    crate('s',1240,GROUND,54); crate('s',1240,GROUND-54,54);
+    plank('s',1120,GROUND-108,300);
+    pig(1120,GROUND);
+    crate('h',1100,GROUND-130,50); crate('h',1150,GROUND-130,50);
+    pig(1125,GROUND-180);
+    pig(1400,GROUND); }
+
+  L('the grand cuddle castle','fzbzbf','every piglet hugged! the whole meadow cheers 🐰💗🐷');
+  { let b=GROUND; b=crate('s',920,b,54); b=crate('w',920,b,54); pig(920,b); }
+  { let b=GROUND; b=crate('s',1420,b,54); b=crate('w',1420,b,54); pig(1420,b); }
+  { post('w',1080,GROUND,100); post('w',1260,GROUND,100); const r=plank('w',1170,GROUND-100,290);
+    pig(1170,GROUND);
+    crate('h',1170,r,50); pig(1170,r-50); }
+  pig(1000,GROUND);
+
+  return Ls;
+}
+const LEVELS = buildLevels();
+const N_LEVELS = LEVELS.length;
+
+/* ---------- game state ---------- */
+let state = 'title';           // title | map | play | win | fail | finale
+let t = 0;                     // world clock (s)
+let level = 1, lvlDef = null;
+let engine=null, world=null;
+let blocks=[], piglets=[], activeBunny=null, loaded=null, queue=[];
+let hugged=0, totalPigs=0, settling=false, restTimer=0, winT=0;
+let fails = {};                // per-level retry count this session -> assist bunnies
+let assist = 0;
+let bannerT = 0, bannerText = '', hintText = '';
+let particles=[], floaters=[], sitters=[], ambParts=[];
+let curTrail=[], prevTrail=[], trailTick=0;
+let pull=null;                 // {x,y} while aiming
+let winMsgT = 0;
+let mapReturn = false;
+
+/* ---------- physics ---------- */
+function makeEngine(){
+  engine = Engine.create({enableSleeping:true});
+  engine.positionIterations = 10; engine.velocityIterations = 8;
+  world = engine.world;
+  Events.on(engine,'collisionStart', e=>{
+    if(settling) return;
+    for(const p of e.pairs) handlePair(p.bodyA, p.bodyB);
+  });
+}
+function handlePair(a,b){
+  const rel = Math.hypot(a.velocity.x-b.velocity.x, a.velocity.y-b.velocity.y);
+  // piglet hugs
+  let pigB = a.label==='piglet' ? a : (b.label==='piglet' ? b : null);
+  if(pigB && !pigB.plugin.hugged){
+    const other = pigB===a ? b : a;
+    if(other.label==='bunny'){ hug(pigB, other); }
+    else {
+      // heavy things landing on a piglet count as a (very sincere) hug;
+      // static ground stays at the base threshold so small tumbles don't auto-hug
+      const wgt = other.isStatic ? 1 : Math.min(2, 0.55 + other.mass/5);
+      if(rel*wgt > 4.8) hug(pigB, null);
+      else if(rel > 1.4) pigB.plugin.awake = true;
+    }
+  }
+  // breakables + thuds
+  for(const body of [a,b]){
+    if(body.label!=='block') continue;
+    const other = body===a ? b : a;
+    let power = rel;
+    if(other.label==='bunny'){
+      const k = other.plugin.kind;
+      power *= (k==='b' ? (other.plugin.thumping?2.3:1.7) : (other.plugin.dashed?1.35:1));
+    } else power *= 0.72;
+    const mat = MATS[body.plugin.m];
+    if(power > mat.brk) breakBlock(body);
+    else if(rel > 3.2 && t - (body.plugin.lastThud||0) > 0.15){ body.plugin.lastThud = t; sfx.thud(rel); }
+  }
+  if((a.label==='bunny'||b.label==='bunny') && rel>4){
+    const bun = a.label==='bunny'?a:b;
+    if(bun.plugin.thumping){ bun.plugin.thumping=false; sfx.thump(); puff(bun.position.x, bun.position.y+20, '#e8e0f5', 10); }
+  }
+}
+function wakeAround(x,y,r){
+  for(const bd of Composite.allBodies(world)){
+    if(bd.isStatic) continue;
+    const d = Math.hypot(bd.position.x-x, bd.position.y-y);
+    if(d < r) Sleeping.set(bd,false);
+  }
+}
+function breakBlock(body){
+  const i = blocks.indexOf(body);
+  if(i<0) return;
+  blocks.splice(i,1);
+  Composite.remove(world, body);
+  const m = MATS[body.plugin.m];
+  puff(body.position.x, body.position.y, m.fill, 12);
+  sfx.crack();
+  wakeAround(body.position.x, body.position.y, 160);
+}
+function hug(pigB, bun){
+  if(pigB.plugin.hugged) return;
+  pigB.plugin.hugged = true;
+  const {x,y} = pigB.position;
+  Composite.remove(world, pigB);
+  const i = piglets.indexOf(pigB); if(i>=0) piglets.splice(i,1);
+  hugged++; save.hugs++;
+  hearts(x,y,9);
+  floaters.push({x, y, vy:-46, sway:Math.random()*6.28, t:0});
+  sfx.giggle();
+  wakeAround(x,y,140);
+  if(hugged >= totalPigs){ winT = t + 0.9; }
+}
+function puff(x,y,col,n){
+  for(let i=0;i<n;i++) particles.push({k:'puff',x,y,vx:(Math.random()-0.5)*160,vy:-Math.random()*140-20,t:0,life:0.7+Math.random()*0.4,col,r:5+Math.random()*7});
+}
+function hearts(x,y,n){
+  for(let i=0;i<n;i++) particles.push({k:'heart',x,y,vx:(Math.random()-0.5)*130,vy:-Math.random()*160-50,t:0,life:1+Math.random()*0.6,col:'#ff8fb0',r:6+Math.random()*6});
+}
+
+/* ---------- level lifecycle ---------- */
+function buildLevel(n){
+  level = n; lvlDef = LEVELS[n-1];
+  makeEngine();
+  blocks=[]; piglets=[]; particles=[]; floaters=[]; sitters=[];
+  curTrail=[]; prevTrail=[]; activeBunny=null; pull=null;
+  hugged=0; winT=0; restTimer=0;
+  assist = Math.min(2, fails[n]||0);
+  // ground
+  Composite.add(world, Bodies.rectangle(WW/2, GROUND+42, WW+900, 84, {isStatic:true, friction:0.95, restitution:0, label:'ground'}));
+  // blocks
+  for(const bd of lvlDef.blocks){
+    const m = MATS[bd.m];
+    const body = Bodies.rectangle(bd.x, bd.y, bd.w, bd.h, {
+      angle: bd.ang||0, density:m.density, friction:0.85, frictionStatic:1.1, restitution:0.02, label:'block'
+    });
+    body.plugin = {m:bd.m, w:bd.w, h:bd.h, seed:Math.random()*9};
+    blocks.push(body); Composite.add(world, body);
+  }
+  // piglets (rounded squares so they don't roll away)
+  for(const pd of lvlDef.piglets){
+    const body = Bodies.rectangle(pd.x, pd.y, PIG_W, PIG_H, {
+      chamfer:{radius:12}, density:0.001, friction:0.9, frictionStatic:1.2, restitution:0.05, frictionAir:0.012, label:'piglet'
+    });
+    body.plugin = {hugged:false, awake:false, blink:Math.random()*4};
+    piglets.push(body); Composite.add(world, body);
+  }
+  totalPigs = piglets.length;
+  // pre-settle so towers don't wobble on entry
+  settling = true;
+  for(let i=0;i<110;i++) Engine.update(engine, 1000/60);
+  for(const bd of Composite.allBodies(world)){ Body.setVelocity(bd,{x:0,y:0}); Body.setAngularVelocity(bd,0); }
+  settling = false;
+  // bunny queue (+ assist friends on retries)
+  queue = lvlDef.bunnies.slice();
+  for(let i=0;i<assist;i++) queue.push('f');
+  loadNext();
+  ambInit(themeFor(n));
+  bannerText = 'level '+n+' · '+lvlDef.name;
+  hintText = n===7 ? 'zoom bunny: tap while flying! 💨' : n===13 ? 'biggie bunny: tap to thump! ⤵' : (assist>0 ? 'a friend hopped in to help 💛' : '');
+  bannerT = t + 2.4;
+}
+function loadNext(){
+  if(queue.length){ loaded = queue.shift(); pull = null; prevTrail = curTrail; curTrail = []; }
+  else loaded = null;
+}
+function bunnyRadius(k){ return k==='b' ? 30 : 17; }
+function launch(px,py){
+  const dx = SLING.x - px, dy = SLING.y - py;
+  const len = Math.hypot(dx,dy);
+  if(len < 14){ pull=null; return; }
+  const k = loaded;
+  const speed = Math.min(len,MAX_PULL)/MAX_PULL * (k==='b' ? MAX_SPEED*0.92 : MAX_SPEED);
+  const body = Bodies.circle(px, py, bunnyRadius(k), {
+    density: k==='b'?0.0034:0.0016, restitution:0.3, friction:0.5, frictionAir:0.002, label:'bunny'
+  });
+  body.plugin = {kind:k, dashed:false, thumping:false, used:false, born:t};
+  Body.setVelocity(body, {x:dx/len*speed, y:dy/len*speed});
+  Composite.add(world, body);
+  activeBunny = body; loaded = null; pull = null; restTimer = 0;
+  sfx.boing();
+}
+function ability(){
+  const b = activeBunny;
+  if(!b || b.plugin.used) return;
+  const k = b.plugin.kind;
+  if(k==='z'){
+    b.plugin.used = b.plugin.dashed = true;
+    const v = b.velocity, s = Math.hypot(v.x,v.y)||1;
+    const ns = s*1.75 + 5;
+    Body.setVelocity(b, {x:v.x/s*ns, y:v.y/s*ns});
+    for(let i=0;i<8;i++) particles.push({k:'spark',x:b.position.x,y:b.position.y,vx:-v.x/s*60+(Math.random()-0.5)*60,vy:-v.y/s*60+(Math.random()-0.5)*60,t:0,life:0.4,col:'#fff3b0',r:4});
+    sfx.dash();
+  } else if(k==='b'){
+    b.plugin.used = b.plugin.thumping = true;
+    Body.setVelocity(b, {x:b.velocity.x*0.22, y:Math.max(b.velocity.y,0)+27});
+    sfx.dash();
+  }
+}
+function retireBunny(){
+  const b = activeBunny;
+  if(!b) return;
+  const {x,y} = b.position;
+  // nuzzle rule: a bunny resting near a piglet sneaks over for a hug
+  for(let i=piglets.length-1;i>=0;i--){
+    const p = piglets[i];
+    if(Math.hypot(p.position.x-x, p.position.y-y) < 92) hug(p, b);
+  }
+  Composite.remove(world, b);
+  if(x>60 && x<WW-30 && y > camTop && y < GROUND+10)
+    sitters.push({x, y:Math.min(y,GROUND-14), kind:b.plugin.kind, t:0, flip:x>SLING.x});
+  activeBunny = null;
+  loadNext();
+}
+function stepPlay(){
+  Engine.update(engine, 1000/60);
+  // active bunny watch
+  const b = activeBunny;
+  if(b){
+    trailTick++;
+    if(trailTick%3===0 && curTrail.length<220) curTrail.push({x:b.position.x, y:b.position.y});
+    const slow = b.speed < 0.38 && Math.abs(b.angularVelocity) < 0.06;
+    restTimer = slow ? restTimer+1 : 0;
+    if(restTimer > 55 || b.position.x > WW+60 || b.position.x < -60 || b.position.y > GROUND+120 || t - b.plugin.born > 9)
+      retireBunny();
+  }
+  // piglets that tumbled off the world
+  for(let i=piglets.length-1;i>=0;i--){
+    const p = piglets[i];
+    if(p.position.y > GROUND+80 || p.position.x<-40 || p.position.x>WW+60) hug(p,null);
+  }
+  // win / fail checks
+  if(winT && t > winT && state==='play'){
+    state = (level===N_LEVELS) ? 'finale' : 'win';
+    winMsgT = t;
+    if(save.unlocked < level+1 && level < N_LEVELS) save.unlocked = level+1;
+    persist();
+    sfx.chime();
+    for(let i=0;i<24;i++) hearts(300+Math.random()*1000, 200+Math.random()*300, 1);
+  }
+  if(!winT && !loaded && !activeBunny && piglets.length && state==='play'){
+    if(!stepPlay.failAt) stepPlay.failAt = t + 1.4;
+    if(t > stepPlay.failAt){ stepPlay.failAt = 0; fails[level] = (fails[level]||0)+1; state='fail'; sfx.soft(); }
+  } else stepPlay.failAt = 0;
+}
+
+/* ---------- ambience ---------- */
+function ambInit(theme){
+  ambParts = [];
+  const kind = theme.amb;
+  const n = kind==='firefly' ? 14 : kind==='bubble' ? 8 : kind==='butterfly' ? 7 : 22;
+  for(let i=0;i<n;i++) ambParts.push({x:Math.random()*WW, y:Math.random()*GROUND, p:Math.random()*6.28, s:0.5+Math.random()*0.8, kind});
+}
+function ambUpdate(dt){
+  for(const a of ambParts){
+    a.p += dt;
+    if(a.kind==='petal' || a.kind==='leaf'){ a.y += dt*(26*a.s); a.x += Math.sin(a.p*1.7)*dt*30 + dt*8; if(a.y>GROUND){a.y=-20;a.x=Math.random()*WW;} }
+    else if(a.kind==='butterfly'){ a.x += Math.cos(a.p*0.6)*dt*40; a.y += Math.sin(a.p*1.3)*dt*26; if(a.x<0)a.x=WW; if(a.x>WW)a.x=0; a.y=Math.max(80,Math.min(GROUND-60,a.y)); }
+    else if(a.kind==='firefly'){ a.x += Math.cos(a.p*0.8)*dt*22; a.y += Math.sin(a.p*1.1)*dt*16; if(a.x<0)a.x=WW; if(a.x>WW)a.x=0; a.y=Math.max(60,Math.min(GROUND-30,a.y)); }
+    else if(a.kind==='bubble'){ a.y -= dt*30*a.s; a.x += Math.sin(a.p*2)*dt*12; if(a.y<40){a.y=GROUND-10;a.x=Math.random()*WW;} }
+  }
+}
+
+/* ---------- drawing helpers ---------- */
+function rr(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+}
+function drawBG(theme){
+  const g = ctx.createLinearGradient(0,0,0,ch);
+  g.addColorStop(0,theme.skyA); g.addColorStop(1,theme.skyB);
+  ctx.fillStyle = g; ctx.fillRect(0,0,cw,ch);
+  // sun / moon
+  if(theme.sun){
+    const sx = SX(1380), sy = 76;
+    ctx.fillStyle = theme.sun; ctx.globalAlpha = 0.9;
+    ctx.beginPath(); ctx.arc(sx, sy, 46*scale+18, 0, 7); ctx.fill();
+    ctx.globalAlpha = 0.25;
+    ctx.beginPath(); ctx.arc(sx, sy, 80*scale+28, 0, 7); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  if(theme.name==='night' || theme.name==='dusk'){
+    // stars
+    const nStars = theme.name==='night' ? 70 : 20;
+    ctx.fillStyle = '#fff';
+    for(let i=0;i<nStars;i++){
+      const x = sr(i)*cw, y = sr(i+99)*ch*0.6;
+      ctx.globalAlpha = 0.35 + 0.55*Math.abs(Math.sin(t*1.3 + i));
+      ctx.fillRect(x, y, 2.2, 2.2);
+    }
+    ctx.globalAlpha = 1;
+    if(theme.name==='night'){
+      ctx.fillStyle = '#fff7d9';
+      ctx.beginPath(); ctx.arc(SX(1360), 78, 34*scale+12, 0, 7); ctx.fill();
+      ctx.fillStyle = theme.skyA;
+      ctx.beginPath(); ctx.arc(SX(1360)-14*scale-5, 74, 30*scale+10, 0, 7); ctx.fill();
+    } else {
+      ctx.fillStyle = '#fff'; ctx.globalAlpha = 0.9;
+      ctx.beginPath(); ctx.arc(SX(1310), 70, 3.4, 0, 7); ctx.fill(); ctx.globalAlpha=1; // venus
+    }
+  }
+  // drifting clouds (day themes)
+  if(theme.sun){
+    ctx.fillStyle = 'rgba(255,255,255,.75)';
+    for(let i=0;i<3;i++){
+      const x = ((sr(i+7)*WW + t*14*(0.5+sr(i)))% (WW+340))-170, y = 90+sr(i+31)*150;
+      cloud(SX(x), SY(y), (34+sr(i+3)*22)*scale+12);
+    }
+  }
+  // sea band for beach
+  if(theme.name==='beach'){
+    const g2 = ctx.createLinearGradient(0,SY(GROUND-190),0,SY(GROUND-40));
+    g2.addColorStop(0,'#8fd8ef'); g2.addColorStop(1,'#6ec4dd');
+    ctx.fillStyle = g2; ctx.fillRect(0, SY(GROUND-190), cw, SY(GROUND-40)-SY(GROUND-190));
+    // sailboat bobbing
+    const bx = SX(430), by = SY(GROUND-120 + Math.sin(t*1.2)*5);
+    ctx.save(); ctx.translate(bx,by); ctx.scale(scale*1.15,scale*1.15);
+    ctx.fillStyle='#d9855e'; ctx.beginPath(); ctx.moveTo(-32,0); ctx.lineTo(32,0); ctx.lineTo(20,14); ctx.lineTo(-20,14); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle='#8a6a4a'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,-44); ctx.stroke();
+    ctx.fillStyle='#fff'; ctx.beginPath(); ctx.moveTo(2,-44); ctx.lineTo(26,-10); ctx.lineTo(2,-10); ctx.closePath(); ctx.fill();
+    ctx.fillStyle='#ff8fb0'; ctx.beginPath(); ctx.moveTo(0,-44); ctx.lineTo(-12,-40); ctx.lineTo(0,-36); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  } else {
+    // far hills
+    ctx.fillStyle = theme.hillA;
+    hill(SX(300), SY(GROUND), 560*scale, 190*scale);
+    ctx.fillStyle = theme.hillB;
+    hill(SX(1200), SY(GROUND), 700*scale, 150*scale);
+  }
+  // trees for blossom/autumn (left side, out of the play area)
+  if(theme.name==='blossom' || theme.name==='autumn'){
+    const leaf = theme.name==='blossom' ? '#ff9ec8' : '#e8944f';
+    tree(SX(420), SY(GROUND), scale*1.25, leaf);
+    tree(SX(600), SY(GROUND), scale*0.9, leaf);
+  }
+  // ambience particles
+  for(const a of ambParts){
+    const x = SX(a.x), y = SY(a.y);
+    if(a.kind==='petal'){ ctx.fillStyle='rgba(255,170,205,.85)'; ctx.save(); ctx.translate(x,y); ctx.rotate(a.p); ctx.beginPath(); ctx.ellipse(0,0,5,3,0,0,7); ctx.fill(); ctx.restore(); }
+    else if(a.kind==='leaf'){ ctx.fillStyle='rgba(226,140,70,.8)'; ctx.save(); ctx.translate(x,y); ctx.rotate(a.p); ctx.beginPath(); ctx.ellipse(0,0,6,3.4,0,0,7); ctx.fill(); ctx.restore(); }
+    else if(a.kind==='butterfly'){ ctx.fillStyle='#ffb0c8'; const w=Math.abs(Math.sin(a.p*7))*5+2; ctx.beginPath(); ctx.ellipse(x-3,y,w,4,0,0,7); ctx.ellipse(x+3,y,w,4,0,0,7); ctx.fill(); }
+    else if(a.kind==='firefly'){ const al=0.3+0.6*Math.abs(Math.sin(a.p*2.4)); ctx.fillStyle=`rgba(255,240,150,${al})`; ctx.beginPath(); ctx.arc(x,y,2.6,0,7); ctx.fill(); }
+    else if(a.kind==='bubble'){ ctx.strokeStyle='rgba(255,255,255,.5)'; ctx.lineWidth=1.4; ctx.beginPath(); ctx.arc(x,y,4+a.s*3,0,7); ctx.stroke(); }
+  }
+  // ground
+  const gg = ctx.createLinearGradient(0,SY(GROUND),0,ch);
+  gg.addColorStop(0,theme.grA); gg.addColorStop(1,theme.grB);
+  ctx.fillStyle = gg; ctx.fillRect(0, SY(GROUND), cw, ch-SY(GROUND));
+  // grass tufts / texture
+  ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 2;
+  for(let i=0;i<40;i++){
+    const x = SX(sr(i+55)*WW), y = SY(GROUND)+3;
+    ctx.beginPath(); ctx.moveTo(x,y+7); ctx.quadraticCurveTo(x+2,y, x+4*(sr(i)>.5?1:-1), y-4*scale-2); ctx.stroke();
+  }
+}
+function cloud(x,y,r){
+  ctx.beginPath();
+  ctx.arc(x,y,r,0,7); ctx.arc(x+r*0.9,y+r*0.15,r*0.75,0,7); ctx.arc(x-r*0.9,y+r*0.2,r*0.65,0,7);
+  ctx.fill();
+}
+function hill(x,y,w,h){ ctx.beginPath(); ctx.ellipse(x,y,w,h,0,Math.PI,0); ctx.fill(); }
+function tree(x,gy,s,leaf){
+  ctx.fillStyle = '#a5825e';
+  ctx.fillRect(x-5*s, gy-70*s, 10*s, 70*s);
+  ctx.fillStyle = leaf;
+  ctx.beginPath();
+  ctx.arc(x, gy-92*s, 30*s, 0, 7);
+  ctx.arc(x-24*s, gy-72*s, 22*s, 0, 7);
+  ctx.arc(x+24*s, gy-74*s, 24*s, 0, 7);
+  ctx.fill();
+}
+/* body-space drawing: translate/rotate/scale then draw centered in world units */
+function bodyCtx(body, fn){
+  ctx.save();
+  ctx.translate(SX(body.position.x), SY(body.position.y));
+  ctx.rotate(body.angle);
+  ctx.scale(scale,scale);
+  fn();
+  ctx.restore();
+}
+function drawBlock(body){
+  const p = body.plugin, m = MATS[p.m];
+  bodyCtx(body, ()=>{
+    ctx.fillStyle = m.fill;
+    rr(-p.w/2, -p.h/2, p.w, p.h, 5); ctx.fill();
+    ctx.strokeStyle = m.edge; ctx.lineWidth = 2.5;
+    rr(-p.w/2+1.5, -p.h/2+1.5, p.w-3, p.h-3, 4); ctx.stroke();
+    // grain
+    ctx.strokeStyle = m.edge; ctx.globalAlpha = 0.4; ctx.lineWidth = 1.5;
+    if(p.m==='h'){ for(let i=-1;i<=1;i++){ ctx.beginPath(); ctx.moveTo(-p.w/2+6, i*p.h/4); ctx.lineTo(p.w/2-6, i*p.h/4 + 3); ctx.stroke(); } }
+    else if(p.m==='w'){ ctx.beginPath(); ctx.moveTo(-p.w/2+6,0); ctx.lineTo(p.w/2-6,0); ctx.stroke(); }
+    else { ctx.beginPath(); ctx.arc(-p.w/4, -p.h/5, 3, 0, 7); ctx.arc(p.w/4, p.h/5, 2.4, 0, 7); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  });
+}
+function pigFace(awake, blink, s){
+  s = s||1;
+  // ears
+  ctx.fillStyle = '#ff9cb8';
+  ctx.beginPath(); ctx.moveTo(-14*s,-14*s); ctx.lineTo(-7*s,-24*s); ctx.lineTo(-2*s,-14*s); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(14*s,-14*s); ctx.lineTo(7*s,-24*s); ctx.lineTo(2*s,-14*s); ctx.closePath(); ctx.fill();
+  // body
+  ctx.fillStyle = '#ffb0c8';
+  rr(-PIG_W/2*s, -PIG_H/2*s, PIG_W*s, PIG_H*s, 12*s); ctx.fill();
+  // blush
+  ctx.fillStyle = 'rgba(255,120,160,.4)';
+  ctx.beginPath(); ctx.ellipse(-11*s,5*s,4*s,2.6*s,0,0,7); ctx.ellipse(11*s,5*s,4*s,2.6*s,0,0,7); ctx.fill();
+  // snout
+  ctx.fillStyle = '#ff9cb8';
+  ctx.beginPath(); ctx.ellipse(0,3*s,7.5*s,5.5*s,0,0,7); ctx.fill();
+  ctx.fillStyle = '#e87d9e';
+  ctx.beginPath(); ctx.arc(-2.6*s,3*s,1.3*s,0,7); ctx.arc(2.6*s,3*s,1.3*s,0,7); ctx.fill();
+  // eyes
+  ctx.strokeStyle = '#5a4a58'; ctx.fillStyle = '#5a4a58'; ctx.lineWidth = 1.8*s;
+  if(!awake || blink){
+    ctx.beginPath(); ctx.arc(-8*s,-4*s,3*s,0.15*Math.PI,0.85*Math.PI); ctx.stroke();
+    ctx.beginPath(); ctx.arc(8*s,-4*s,3*s,0.15*Math.PI,0.85*Math.PI); ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.arc(-8*s,-4.5*s,2.1*s,0,7); ctx.arc(8*s,-4.5*s,2.1*s,0,7); ctx.fill();
+  }
+}
+function drawPiglet(body){
+  const p = body.plugin;
+  const blink = (t + p.blink) % 3.7 < 0.13;
+  bodyCtx(body, ()=> pigFace(p.awake, blink, 1));
+  // zzz for sleeping piglets
+  if(!p.awake){
+    const zx = SX(body.position.x)+16*scale, zy = SY(body.position.y)-26*scale;
+    ctx.fillStyle = 'rgba(90,74,88,.55)';
+    ctx.font = `${Math.max(10,11*scale+4)}px -apple-system,'Segoe UI',sans-serif`;
+    const ph = (t + p.blink)%2;
+    if(ph<1.4) ctx.fillText('z', zx + ph*6, zy - ph*8);
+  }
+}
+function bunnyShape(kind, s){
+  const r = bunnyRadius(kind);
+  const body = kind==='b' ? '#d8d2ec' : (kind==='z' ? '#fff2dc' : '#ffffff');
+  const inner = '#ffb9cf';
+  // ears
+  ctx.fillStyle = body;
+  ctx.save(); ctx.rotate(-0.22);
+  ctx.beginPath(); ctx.ellipse(-r*0.4, -r-9*s, 6.5*s, 15*s, 0, 0, 7); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.rotate(0.22);
+  ctx.beginPath(); ctx.ellipse(r*0.4, -r-9*s, 6.5*s, 15*s, 0, 0, 7); ctx.fill(); ctx.restore();
+  ctx.fillStyle = inner;
+  ctx.save(); ctx.rotate(-0.22); ctx.beginPath(); ctx.ellipse(-r*0.4, -r-8*s, 3*s, 9*s, 0, 0, 7); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.rotate(0.22); ctx.beginPath(); ctx.ellipse(r*0.4, -r-8*s, 3*s, 9*s, 0, 0, 7); ctx.fill(); ctx.restore();
+  // body
+  ctx.fillStyle = body;
+  ctx.beginPath(); ctx.arc(0,0,r,0,7); ctx.fill();
+  // face
+  ctx.fillStyle = '#5a4a58';
+  ctx.beginPath(); ctx.arc(-r*0.32,-r*0.12,2.2*s,0,7); ctx.arc(r*0.32,-r*0.12,2.2*s,0,7); ctx.fill();
+  ctx.fillStyle = '#ff8fb0';
+  ctx.beginPath(); ctx.ellipse(0,r*0.14,3*s,2.2*s,0,0,7); ctx.fill();
+  ctx.strokeStyle = '#5a4a58'; ctx.lineWidth = 1.3*s;
+  ctx.beginPath(); ctx.arc(-2.5*s, r*0.3, 2.5*s, 0.1, Math.PI*0.9); ctx.stroke();
+  ctx.beginPath(); ctx.arc(2.5*s, r*0.3, 2.5*s, 0.1, Math.PI*0.9); ctx.stroke();
+  // blush
+  ctx.fillStyle = 'rgba(255,140,175,.35)';
+  ctx.beginPath(); ctx.ellipse(-r*0.55,r*0.2,3.4*s,2.2*s,0,0,7); ctx.ellipse(r*0.55,r*0.2,3.4*s,2.2*s,0,0,7); ctx.fill();
+  // zoom goggles-scarf / biggie sleepy lids
+  if(kind==='z'){
+    ctx.strokeStyle = '#ff6f8f'; ctx.lineWidth = 3*s;
+    ctx.beginPath(); ctx.moveTo(-r*0.7, r*0.55); ctx.quadraticCurveTo(0, r*0.85, r*0.7, r*0.55); ctx.stroke();
+  }
+  if(kind==='b'){
+    ctx.strokeStyle = '#8a7f9e'; ctx.lineWidth = 1.6*s;
+    ctx.beginPath(); ctx.moveTo(-r*0.45,-r*0.3); ctx.lineTo(-r*0.2,-r*0.24); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(r*0.45,-r*0.3); ctx.lineTo(r*0.2,-r*0.24); ctx.stroke();
+  }
+}
+function drawBunnyBody(body){
+  bodyCtx(body, ()=> bunnyShape(body.plugin.kind, 1));
+  if(body.plugin.dashed && body.speed>6){
+    ctx.strokeStyle = 'rgba(255,240,170,.6)'; ctx.lineWidth = 3;
+    const x = SX(body.position.x), y = SY(body.position.y);
+    const v = body.velocity, s = Math.hypot(v.x,v.y)||1;
+    ctx.beginPath(); ctx.moveTo(x - v.x/s*30, y - v.y/s*30); ctx.lineTo(x - v.x/s*58, y - v.y/s*58); ctx.stroke();
+  }
+}
+function drawSitter(sit){
+  ctx.save();
+  ctx.translate(SX(sit.x), SY(sit.y));
+  ctx.scale(scale*0.8*(sit.flip?-1:1), scale*0.8);
+  bunnyShape(sit.kind, 0.8);
+  ctx.restore();
+}
+function drawFloater(f){
+  ctx.save();
+  ctx.translate(SX(f.x + Math.sin(f.t*2+f.sway)*14), SY(f.y));
+  ctx.scale(scale,scale);
+  // heart balloon
+  ctx.strokeStyle = 'rgba(255,140,175,.7)'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(0,-PIG_H/2); ctx.quadraticCurveTo(4,-PIG_H/2-16, 0,-PIG_H/2-30); ctx.stroke();
+  ctx.fillStyle = '#ff8fb0';
+  heartPath(0, -PIG_H/2-38, 11); ctx.fill();
+  pigFace(true, false, 1);
+  // happy closed-happy eyes override: little ^ ^
+  ctx.strokeStyle = '#5a4a58'; ctx.lineWidth = 1.8;
+  ctx.fillStyle = '#ffb0c8';
+  ctx.beginPath(); ctx.ellipse(-8,-4.5,3.4,3.4,0,0,7); ctx.ellipse(8,-4.5,3.4,3.4,0,0,7); ctx.fill();
+  ctx.beginPath(); ctx.arc(-8,-3.4,3,Math.PI*1.15,Math.PI*1.85); ctx.stroke();
+  ctx.beginPath(); ctx.arc(8,-3.4,3,Math.PI*1.15,Math.PI*1.85); ctx.stroke();
+  ctx.restore();
+}
+function heartPath(x,y,s){
+  ctx.beginPath();
+  ctx.moveTo(x, y+s*0.32);
+  ctx.bezierCurveTo(x, y-s*0.28, x-s, y-s*0.28, x-s, y+s*0.1);
+  ctx.bezierCurveTo(x-s, y+s*0.55, x-s*0.4, y+s*0.75, x, y+s*1.05);
+  ctx.bezierCurveTo(x+s*0.4, y+s*0.75, x+s, y+s*0.55, x+s, y+s*0.1);
+  ctx.bezierCurveTo(x+s, y-s*0.28, x, y-s*0.28, x, y+s*0.32);
+  ctx.closePath();
+}
+function drawSling(front){
+  const bx = SX(SLING.x), gy = SY(GROUND);
+  if(!front){
+    // mound
+    ctx.fillStyle = themeFor(level).grA;
+    ctx.beginPath(); ctx.ellipse(bx, gy+4, 120*scale, 46*scale, 0, Math.PI, 0); ctx.fill();
+    // back prong
+    ctx.strokeStyle = '#a5825e'; ctx.lineWidth = 11*scale; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(bx, gy-14*scale);
+    ctx.quadraticCurveTo(bx+6*scale, SY(SLING.y+40), bx+20*scale, SY(SLING.y)-6*scale); ctx.stroke();
+  } else {
+    ctx.strokeStyle = '#8a6a48'; ctx.lineWidth = 11*scale; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(bx, gy-14*scale);
+    ctx.quadraticCurveTo(bx-8*scale, SY(SLING.y+42), bx-22*scale, SY(SLING.y)-4*scale); ctx.stroke();
+    // trunk
+    ctx.strokeStyle = '#96754f'; ctx.lineWidth = 14*scale;
+    ctx.beginPath(); ctx.moveTo(bx, gy+6); ctx.lineTo(bx, gy-26*scale); ctx.stroke();
+  }
+}
+function slingBand(toX, toY, front){
+  ctx.strokeStyle = front ? '#e07a7a' : '#c96a6a';
+  ctx.lineWidth = 6*scale;
+  ctx.lineCap = 'round';
+  const px = front ? SX(SLING.x)-22*scale : SX(SLING.x)+20*scale;
+  const py = SY(SLING.y) - (front?4:6)*scale;
+  ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(SX(toX), SY(toY)); ctx.stroke();
+}
+
+/* ---------- HUD & UI ---------- */
+let hits = [];    // clickable rects: {x,y,w,h,fn}
+function pill(x,y,w,h,text,bg,fg){
+  ctx.fillStyle = bg||'rgba(255,255,255,.82)';
+  rr(x,y,w,h,h/2); ctx.fill();
+  ctx.fillStyle = fg||'#5a4a58';
+  ctx.font = `600 ${Math.round(h*0.44)}px -apple-system,'Segoe UI',sans-serif`;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(text, x+w/2, y+h/2+1);
+}
+function addHit(x,y,w,h,fn){ hits.push({x,y,w,h,fn}); }
+function drawHUD(){
+  hits = [];
+  const bh = Math.max(34, Math.min(44, ch*0.105));
+  pill(12, 10, bh*2.3, bh, '🌼 map'); addHit(12,10,bh*2.3,bh, ()=>{ sfx.ui(); state='map'; });
+  pill(12+bh*2.3+10, 10, bh*1.35, bh, '↺'); addHit(12+bh*2.3+10,10,bh*1.35,bh, ()=>{ sfx.ui(); buildLevel(level); });
+  pill(cw-bh*1.35-12, 10, bh*1.35, bh, save.mute?'🔇':'🔊'); addHit(cw-bh*1.35-12,10,bh*1.35,bh, ()=>{ save.mute=!save.mute; persist(); sfx.ui(); });
+  // piglets remaining (goal, not score): row of little faces
+  const n = totalPigs, r = Math.max(9, Math.min(12, bh*0.28));
+  let x = cw - bh*1.35 - 26 - r;
+  for(let i=n-1;i>=0;i--){
+    ctx.save(); ctx.translate(x, 10+bh/2); ctx.scale(r/19, r/19);
+    if(i < hugged){ ctx.fillStyle = '#ff8fb0'; heartPath(0,-6,12); ctx.fill(); }
+    else pigFace(false,false,1);
+    ctx.restore();
+    x -= r*2.35;
+  }
+  // bunny queue by the sling
+  let qx = SLING.x - 72;
+  if(loaded!==null){
+    for(const k of queue){
+      ctx.save(); ctx.translate(SX(qx), SY(GROUND-17));
+      ctx.scale(scale*0.62, scale*0.62); bunnyShape(k, 0.62); ctx.restore();
+      qx -= 46;
+    }
+  }
+}
+function drawBanner(){
+  if(t < bannerT){
+    const a = Math.min(1, (bannerT-t)/0.5);
+    ctx.globalAlpha = Math.min(1,a);
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    const w = Math.min(cw*0.6, 520), h = hintText?74:48;
+    rr(cw/2-w/2, 16, w, h, 18); ctx.fill();
+    ctx.fillStyle = '#5a4a58'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.font = `700 ${hintText?20:22}px -apple-system,'Segoe UI',sans-serif`;
+    ctx.fillText(bannerText, cw/2, 16 + (hintText?26:h/2));
+    if(hintText){
+      ctx.font = `500 16px -apple-system,'Segoe UI',sans-serif`;
+      ctx.fillStyle = '#9a6a7e';
+      ctx.fillText(hintText, cw/2, 16+52);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+function card(w, h, fn){
+  ctx.fillStyle = 'rgba(90,74,88,.35)'; ctx.fillRect(0,0,cw,ch);
+  const x = cw/2-w/2, y = ch/2-h/2;
+  ctx.fillStyle = '#fffdf8';
+  rr(x,y,w,h,26); ctx.fill();
+  ctx.strokeStyle = '#ffd1e0'; ctx.lineWidth = 3;
+  rr(x+5,y+5,w-10,h-10,21); ctx.stroke();
+  fn(x,y,w,h);
+}
+function cardBtn(x,y,w,h,text,fn,primary){
+  pill(x,y,w,h,text, primary?'#ff8fb0':'#f3e8ef', primary?'#fff':'#5a4a58');
+  addHit(x,y,w,h,fn);
+}
+
+/* ---------- screens ---------- */
+function drawTitle(){
+  hits = [];
+  drawBG(THEMES[0]);
+  // sling + pair sitting together
+  drawSling(false);
+  ctx.save(); ctx.translate(SX(SLING.x+95), SY(GROUND-16)); ctx.scale(scale,scale); bunnyShape('f',1); ctx.restore();
+  ctx.save(); ctx.translate(SX(SLING.x+152), SY(GROUND-16)); ctx.scale(scale,scale); pigFace(true,false,1); ctx.restore();
+  drawSling(true);
+  // floating hearts
+  for(let i=0;i<5;i++){
+    const y = SY(300 + sr(i+2)*260 - (t*26+i*50)%360);
+    ctx.fillStyle = 'rgba(255,143,176,.5)';
+    heartPath(SX(240+sr(i)*180), y, 8+sr(i+9)*6); ctx.fill();
+  }
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle = '#5a4a58';
+  ctx.font = `800 ${Math.min(72,cw*0.075)}px -apple-system,'Segoe UI',sans-serif`;
+  ctx.fillText('bunny sling', cw/2, ch*0.3);
+  ctx.font = `500 ${Math.min(24,cw*0.024)}px -apple-system,'Segoe UI',sans-serif`;
+  ctx.fillStyle = '#8a6a7e';
+  ctx.fillText('fling a bunny · hug a piglet 🐰💗🐷', cw/2, ch*0.3 + Math.min(52,cw*0.05));
+  ctx.font = `500 15px -apple-system,'Segoe UI',sans-serif`;
+  ctx.fillStyle = 'rgba(138,106,126,.75)';
+  ctx.fillText('for gina', cw/2, ch*0.3 + Math.min(82,cw*0.08));
+  const pw = 220, phh = 54;
+  const pulse = 1 + Math.sin(t*2.6)*0.03;
+  ctx.save(); ctx.translate(cw/2, ch*0.68); ctx.scale(pulse,pulse);
+  pill(-pw/2, -phh/2, pw, phh, save.unlocked>1?'continue 💗':'begin 💗', '#ff8fb0', '#fff');
+  ctx.restore();
+  addHit(cw/2-pw/2, ch*0.68-phh/2, pw, phh, ()=>{ sfx.ui(); state='map'; });
+  if(save.mute!==undefined){
+    pill(cw-58, 12, 46, 38, save.mute?'🔇':'🔊');
+    addHit(cw-58,12,46,38, ()=>{ save.mute=!save.mute; persist(); sfx.ui(); });
+  }
+}
+function mapNode(i){
+  const col = i%9, row = Math.floor(i/9);
+  const mx = 70, dx = (cw-2*mx)/8;
+  return {x: mx + col*dx, y: ch*(row===0?0.40:0.72)};
+}
+function drawMap(){
+  hits = [];
+  drawBG(THEMES[1]);
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle = '#5a4a58';
+  ctx.font = `800 ${Math.min(34,cw*0.032)}px -apple-system,'Segoe UI',sans-serif`;
+  ctx.fillText('🐰 pick a little level 🐷', cw/2, ch*0.14);
+  // path
+  ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 7; ctx.setLineDash([2,14]); ctx.lineCap='round';
+  ctx.beginPath();
+  for(let i=0;i<N_LEVELS;i++){ const p = mapNode(i); if(i===0) ctx.moveTo(p.x,p.y); else ctx.lineTo(p.x,p.y); }
+  ctx.stroke(); ctx.setLineDash([]);
+  const R = Math.max(22, Math.min(30, cw*0.021));
+  for(let i=0;i<N_LEVELS;i++){
+    const p = mapNode(i), lv = i+1;
+    const th = themeFor(lv);
+    const unlocked = lv <= save.unlocked;
+    const done = lv < save.unlocked;
+    // petals
+    for(let k=0;k<6;k++){
+      const a = k/6*Math.PI*2 + (done? t*0.4 : 0);
+      ctx.fillStyle = unlocked ? (done ? '#ff9fbd' : (th.sun? th.hillA : th.hillB)) : 'rgba(200,195,205,.7)';
+      ctx.beginPath(); ctx.ellipse(p.x+Math.cos(a)*R*0.85, p.y+Math.sin(a)*R*0.85, R*0.52, R*0.34, a, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = unlocked ? '#fffdf8' : 'rgba(228,224,232,.9)';
+    ctx.beginPath(); ctx.arc(p.x,p.y,R*0.72,0,7); ctx.fill();
+    if(done){ ctx.fillStyle = '#ff8fb0'; heartPath(p.x, p.y-R*0.28, R*0.4); ctx.fill(); }
+    else {
+      ctx.fillStyle = unlocked ? '#5a4a58' : '#b0a8ba';
+      ctx.font = `700 ${R*0.7}px -apple-system,'Segoe UI',sans-serif`;
+      ctx.fillText(lv, p.x, p.y+1);
+    }
+    if(lv===save.unlocked){ // current: bunny ears hopping on top
+      const hop = Math.abs(Math.sin(t*3.2))*8;
+      ctx.save(); ctx.translate(p.x, p.y-R*1.7-hop); ctx.scale(0.55,0.55); bunnyShape('f',0.6); ctx.restore();
+    }
+    if(unlocked) addHit(p.x-R*1.2, p.y-R*1.2, R*2.4, R*2.4, ()=>{ sfx.ui(); buildLevel(lv); state='play'; });
+  }
+  pill(12, 10, 92, 38, '← title'); addHit(12,10,92,38, ()=>{ sfx.ui(); state='title'; });
+  if(save.hugs>0){
+    ctx.font = `500 15px -apple-system,'Segoe UI',sans-serif`;
+    ctx.fillStyle = 'rgba(138,106,126,.8)';
+    ctx.fillText(`${save.hugs} hugs given so far 💗`, cw/2, ch-24);
+  }
+}
+function drawPlay(){
+  drawBG(themeFor(level));
+  drawSling(false);
+  for(const s of sitters) drawSitter(s);
+  // previous shot trail (faint) — helps aiming
+  if(prevTrail.length){
+    ctx.fillStyle = 'rgba(255,255,255,.35)';
+    for(let i=0;i<prevTrail.length;i+=2){ ctx.beginPath(); ctx.arc(SX(prevTrail[i].x), SY(prevTrail[i].y), 2.4, 0, 7); ctx.fill(); }
+  }
+  // live trail behind the flying bunny
+  if(activeBunny && curTrail.length){
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    for(let i=0;i<curTrail.length;i+=2){ ctx.beginPath(); ctx.arc(SX(curTrail[i].x), SY(curTrail[i].y), 2.8, 0, 7); ctx.fill(); }
+  }
+  for(const b of blocks) drawBlock(b);
+  for(const p of piglets) drawPiglet(p);
+  // loaded bunny / aiming
+  if(loaded!==null){
+    let bx = SLING.x, by = SLING.y;
+    if(pull){ bx = pull.x; by = pull.y; }
+    slingBand(bx, by, false);
+    ctx.save(); ctx.translate(SX(bx), SY(by)); ctx.scale(scale,scale);
+    if(pull){ const ang = Math.atan2(SLING.y-by, SLING.x-bx); ctx.rotate(ang*0.25); }
+    bunnyShape(loaded, 1);
+    ctx.restore();
+    slingBand(bx, by, true);
+    // trajectory preview
+    if(pull){
+      const dx = SLING.x-bx, dy = SLING.y-by, len = Math.hypot(dx,dy);
+      if(len>14){
+        const sp = Math.min(len,MAX_PULL)/MAX_PULL*(loaded==='b'?MAX_SPEED*0.92:MAX_SPEED);
+        let vx = dx/len*sp, vy = dy/len*sp, x = bx, y = by;
+        ctx.fillStyle = 'rgba(255,255,255,.8)';
+        for(let i=0;i<60;i++){
+          vy += G_TICK; vx*=0.998; vy*=0.998; x+=vx; y+=vy;
+          if(i%5===0){ ctx.beginPath(); ctx.arc(SX(x), SY(y), 3.4-i*0.03, 0, 7); ctx.fill(); }
+          if(y>GROUND) break;
+        }
+      }
+    }
+  } else drawSling(true);
+  if(loaded!==null) drawSling(true);
+  if(activeBunny) drawBunnyBody(activeBunny);
+  // particles
+  for(const p of particles){
+    const a = 1 - p.t/p.life;
+    ctx.globalAlpha = Math.max(0,a);
+    if(p.k==='heart'){ ctx.fillStyle = p.col; heartPath(SX(p.x), SY(p.y), p.r*scale+2); ctx.fill(); }
+    else { ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(SX(p.x), SY(p.y), p.r*scale+1, 0, 7); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  for(const f of floaters) drawFloater(f);
+  drawHUD();
+  drawBanner();
+}
+function drawWinCard(){
+  drawPlay();
+  hits = [];
+  const w = Math.min(cw*0.62, 540), h = 230;
+  card(w, h, (x,y)=>{
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillStyle='#5a4a58';
+    ctx.font=`800 26px -apple-system,'Segoe UI',sans-serif`;
+    ctx.fillText(`level ${level} · all piglets hugged!`, cw/2, y+52);
+    ctx.font=`500 18px -apple-system,'Segoe UI',sans-serif`;
+    ctx.fillStyle='#9a6a7e';
+    ctx.fillText(lvlDef.msg, cw/2, y+92);
+    // hearts row
+    for(let i=0;i<totalPigs;i++){
+      ctx.fillStyle='#ff8fb0';
+      heartPath(cw/2 + (i-(totalPigs-1)/2)*34, y+126, 11 + Math.sin(t*3+i)*1.5); ctx.fill();
+    }
+    const bw=150, bhh=48, gap=18;
+    cardBtn(cw/2-bw-gap/2-bw/2, y+h-70, bw, bhh, '↺ again', ()=>{ sfx.ui(); buildLevel(level); state='play'; });
+    cardBtn(cw/2-bw/2, y+h-70, bw, bhh, '🌼 map', ()=>{ sfx.ui(); state='map'; });
+    cardBtn(cw/2+gap/2+bw/2, y+h-70, bw, bhh, 'next 💗', ()=>{ sfx.ui(); buildLevel(level+1); state='play'; }, true);
+  });
+}
+function drawFailCard(){
+  drawPlay();
+  hits = [];
+  const w = Math.min(cw*0.6, 500), h = 190;
+  card(w, h, (x,y)=>{
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillStyle='#5a4a58';
+    ctx.font=`700 24px -apple-system,'Segoe UI',sans-serif`;
+    ctx.fillText('the piglets are still waiting 🌸', cw/2, y+50);
+    ctx.font=`500 17px -apple-system,'Segoe UI',sans-serif`;
+    ctx.fillStyle='#9a6a7e';
+    ctx.fillText('no rush — a bunny friend hops in to help', cw/2, y+86);
+    const bw=170, bhh=48;
+    cardBtn(cw/2-bw-12, y+h-68, bw, bhh, '🌼 map', ()=>{ sfx.ui(); state='map'; });
+    cardBtn(cw/2+12, y+h-68, bw, bhh, 'one more try 💛', ()=>{ sfx.ui(); buildLevel(level); state='play'; }, true);
+  });
+}
+function drawFinale(){
+  drawPlay();
+  hits = [];
+  // gentle heart rain
+  if(Math.random()<0.2) hearts(Math.random()*WW, camTop+60, 1);
+  const w = Math.min(cw*0.68, 600), h = 250;
+  card(w, h, (x,y)=>{
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillStyle='#5a4a58';
+    ctx.font=`800 28px -apple-system,'Segoe UI',sans-serif`;
+    ctx.fillText('every piglet hugged! 🐰💗🐷', cw/2, y+56);
+    ctx.font=`500 18px -apple-system,'Segoe UI',sans-serif`;
+    ctx.fillStyle='#9a6a7e';
+    ctx.fillText('all 18 little levels, full of hugs.', cw/2, y+96);
+    ctx.fillText('the meadow is very proud of you.', cw/2, y+122);
+    const bw=170, bhh=48;
+    cardBtn(cw/2-bw-12, y+h-70, bw, bhh, '🌼 map', ()=>{ sfx.ui(); state='map'; });
+    cardBtn(cw/2+12, y+h-70, bw, bhh, 'play again 💗', ()=>{ sfx.ui(); buildLevel(1); state='play'; }, true);
+  });
+}
+
+/* ---------- input ---------- */
+let pdown = false;
+function hitTest(px,py){
+  for(const h of hits){
+    if(px>=h.x && px<=h.x+h.w && py>=h.y && py<=h.y+h.h){ h.fn(); return true; }
+  }
+  return false;
+}
+cv.addEventListener('pointerdown', e=>{
+  audioInit(); if(ac && ac.state==='suspended') ac.resume();
+  const px = e.clientX, py = e.clientY;
+  pdown = true;
+  if(hitTest(px,py)) { pdown=false; return; }
+  if(state==='title' || state==='map' || state==='win' || state==='fail' || state==='finale') return;
+  if(state==='play'){
+    if(loaded!==null){
+      const wx = WXp(px), wy = WYp(py);
+      if(wx < WW*0.42){ setPull(wx,wy); }
+    } else if(activeBunny){ ability(); }
+  }
+});
+cv.addEventListener('pointermove', e=>{
+  if(!pdown || state!=='play' || loaded===null || !pull) return;
+  setPull(WXp(e.clientX), WYp(e.clientY));
+});
+window.addEventListener('pointerup', e=>{
+  if(pdown && state==='play' && loaded!==null && pull) launch(pull.x, pull.y);
+  pdown = false;
+});
+function setPull(wx,wy){
+  let dx = wx-SLING.x, dy = wy-SLING.y;
+  const len = Math.hypot(dx,dy);
+  if(len > MAX_PULL){ dx = dx/len*MAX_PULL; dy = dy/len*MAX_PULL; }
+  pull = {x:SLING.x+dx, y:Math.min(SLING.y+dy, GROUND-20)};
+}
+window.addEventListener('contextmenu', e=>e.preventDefault());
+
+/* ---------- main loop ---------- */
+let lastMs = 0, acc = 0;
+function frame(ms){
+  requestAnimationFrame(frame);
+  let dt = Math.min(0.05, (ms-lastMs)/1000 || 0.016);
+  lastMs = ms;
+  t += dt;
+  // fixed-step physics (handles 120hz ProMotion)
+  if(state==='play'){
+    acc += dt*1000;
+    let steps = 0;
+    while(acc >= 1000/60 && steps < 4){ stepPlay(); acc -= 1000/60; steps++; }
+    if(acc > 1000/30) acc = 0;
+  }
+  // particles & floaters & ambience
+  for(let i=particles.length-1;i>=0;i--){
+    const p = particles[i];
+    p.t += dt; p.x += p.vx*dt; p.y += p.vy*dt;
+    if(p.k==='heart') p.vy -= 40*dt; else p.vy += 180*dt;
+    if(p.t > p.life) particles.splice(i,1);
+  }
+  for(let i=floaters.length-1;i>=0;i--){
+    const f = floaters[i];
+    f.t += dt; f.y += f.vy*dt;
+    if(f.y < camTop-80) floaters.splice(i,1);
+  }
+  for(const s of sitters) s.t += dt;
+  ambUpdate(dt);
+  // draw
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,cw,ch);
+  if(state==='title') drawTitle();
+  else if(state==='map') drawMap();
+  else if(state==='play') drawPlay();
+  else if(state==='win') drawWinCard();
+  else if(state==='fail') drawFailCard();
+  else if(state==='finale') drawFinale();
+}
+ambInit(THEMES[0]);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
