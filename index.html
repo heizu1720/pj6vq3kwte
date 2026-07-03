@@ -42,7 +42,7 @@ const PIG_W = 38, PIG_H = 36;
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 let cw=0, ch=0, dpr=1, scale=1, camTop=0;
 function resize(){
-  dpr = Math.min(window.devicePixelRatio||1, 2.5);
+  dpr = Math.min(window.devicePixelRatio||1, 3);
   cw = window.innerWidth; ch = window.innerHeight;
   cv.width = Math.round(cw*dpr); cv.height = Math.round(ch*dpr);
   cv.style.width = cw+'px'; cv.style.height = ch+'px';
@@ -135,109 +135,158 @@ function buildLevels(){
   /* -- meadow 1-3 -- */
   L('first hello','fff','two piglets, two hugs. that was easy 💗');
   pig(980,GROUND);
-  { const t = crate('h',1200,GROUND,56); pig(1200,t); }
+  { const t = crate('h',1180,GROUND,56); pig(1180,t); }
+  crate('h',1330,GROUND,50); crate('h',1385,GROUND,50); crate('h',1440,GROUND,50);   // a hay cart to tumble
+  plank('h',1385,GROUND-50,180); crate('h',1385,GROUND-72,50);
 
-  L('the picnic table','fff','picnics are better with bunnies 🌼');
-  { const top = table('w',1060,GROUND,170,112); pig(1060,GROUND); pig(1060,top); }
+  L('the picnic table','ffff','picnics are better with bunnies 🌼');
+  { const top = table('w',1020,GROUND,170,112); pig(1020,GROUND); pig(1020,top);
+    crate('h',950,top,44); }                                          // picnic basket
+  { table('h',1300,GROUND,120,86); pig(1300,GROUND); }                // parasol table
+  post('w',1450,GROUND,70); post('w',1502,GROUND,70); plank('w',1476,GROUND-70,120); // garden fence
 
   L('haystack morning','ffff','the hay tickled everyone awake ☀️');
-  crate('h',1000,GROUND,56); crate('h',1058,GROUND,56); crate('h',1116,GROUND,56);
-  { crate('h',1029,GROUND-56,56); const t=crate('h',1087,GROUND-56,56); pig(1058,GROUND-112); }
-  crate('h',1290,GROUND,56); pig(1360,GROUND);
+  crate('h',972,GROUND,56); crate('h',1030,GROUND,56); crate('h',1088,GROUND,56); crate('h',1146,GROUND,56);
+  crate('h',1001,GROUND-56,56); crate('h',1059,GROUND-56,56); crate('h',1117,GROUND-56,56);
+  crate('h',1030,GROUND-112,56); crate('h',1088,GROUND-112,56);
+  { const t=crate('h',1059,GROUND-168,56); pig(1059,t); }             // big pyramid
+  { const t=crate('h',1300,GROUND,56); pig(1300,t); }
+  crate('h',1420,GROUND,56); crate('h',1420,GROUND-56,56); pig(1478,GROUND);
 
   /* -- blossom 4-6 -- */
-  L('blossom balcony','ffff','petals for everyone 🌸');
+  L('blossom balcony','fffff','petals for everyone 🌸');
   { const f1 = table('w',1080,GROUND,240,116); pig(1080,GROUND);
+    crate('h',962,f1,42); crate('h',1198,f1,42);                      // flower boxes
     const f2 = table('w',1080,f1,130,98); pig(1080,f2); }
+  { post('w',1340,GROUND,90); const t=plank('h',1340,GROUND-90,120); pig(1340,t); }  // sakura stand
 
   L('petal towers','ffff','tall towers, taller hugs 🌷');
-  { let b=GROUND; b=crate('w',950,b,56); b=crate('w',950,b,56); b=crate('h',950,b,56); pig(950,b); }
+  { let b=GROUND; b=crate('w',950,b,56); b=crate('w',950,b,56); }
+  { let b=GROUND; b=crate('w',1270,b,56); b=crate('w',1270,b,56); }
+  { const br=plank('w',1110,GROUND-112,420);                          // bridge across both towers
+    pig(1110,br); crate('h',990,br,44); crate('h',1230,br,44); }
   pig(1110,GROUND);
-  { let b=GROUND; b=crate('w',1270,b,56); b=crate('w',1270,b,56); b=crate('h',1270,b,56); pig(1270,b); }
+  { let b=GROUND; b=crate('h',1440,b,56); b=crate('h',1440,b,56); pig(1440,b); }
 
   L('the hay door','ffff','knock knock. hug delivery 🚪');
   { crate('s',1240,GROUND,54); crate('s',1240,GROUND-54,54);          // back wall
-    plank('w',1130,GROUND-108,290);                                   // wood roof (breakable)
+    const r = plank('w',1130,GROUND-108,290);                         // wood roof (breakable)
     crate('h',1020,GROUND,54); crate('h',1020,GROUND-54,54);          // hay door
     pig(1130,GROUND);                                                 // inside
-    pig(1380,GROUND); }                                               // behind, arc over
+    pig(1080,r);                                                      // napping on the roof
+    crate('s',1210,r,40); }                                           // chimney
+  pig(1400,GROUND);
+  crate('w',1470,GROUND,48); crate('w',1470,GROUND-48,48);            // woodpile
 
   /* -- beach 7-9 -- */
-  L('seaside far away','fzz','zoom! the far piglet felt the breeze 🌊');
-  { const t=crate('h',1080,GROUND,56); pig(1080,t); }
+  L('seaside far away','fzzz','zoom! the far piglet felt the breeze 🌊');
+  { post('w',1000,GROUND,120); plank('h',1000,GROUND-120,140); pig(1042,GROUND); }   // beach umbrella
+  { const t=crate('h',1150,GROUND,56); pig(1150,t); }
+  crate('h',1265,GROUND,40);                                          // sandcastle bits
   crate('s',1350,GROUND,54); crate('s',1350,GROUND-54,54);
-  pig(1480,GROUND);
+  pig(1470,GROUND);
 
-  L('sandcastle spire','fzzz','the tallest hug on the beach 🏖️');
-  { let b=GROUND; b=crate('s',1150,b,56); b=crate('s',1150,b,56); b=crate('w',1150,b,56); b=crate('h',1150,b,56); pig(1150,b); }
-  pig(1330,GROUND);
+  L('sandcastle spire','fzzzf','the tallest hug on the beach 🏖️');
+  crate('h',1000,GROUND,44); crate('h',1000,GROUND-44,44);            // front sandcastle
+  { let b=GROUND; b=crate('s',1120,b,56); b=crate('s',1120,b,56); b=crate('w',1120,b,56); b=crate('h',1120,b,56); pig(1120,b); }
+  crate('s',1210,GROUND,54);                                          // castle wall
+  { let b=GROUND; b=crate('s',1300,b,56); b=crate('w',1300,b,56); pig(1300,b); }
+  pig(1460,GROUND);
 
-  L('tide pools','ffzz','three pools, three snoozy piglets 🐚');
-  { const t1 = table('w',940,GROUND,120,86); pig(940,GROUND);
-    const t2 = table('h',1160,GROUND,120,86); pig(1160,t2);
-    const t3 = table('w',1380,GROUND,120,86); pig(1380,GROUND); }
+  L('tide pools','ffzzf','four pools, four snoozy piglets 🐚');
+  { table('w',930,GROUND,120,86); pig(930,GROUND); }
+  crate('s',1030,GROUND,40);
+  { const t2 = table('h',1130,GROUND,120,86); pig(1130,t2); }
+  crate('s',1230,GROUND,40);
+  { table('w',1330,GROUND,120,86); pig(1330,GROUND); }
+  { const t=crate('h',1470,GROUND,50); pig(1470,t); }
 
   /* -- autumn 10-12 -- */
-  L('the seesaw','ffz','wheee! seesaws make friends fly 🍂');
+  L('the seesaw','ffzz','wheee! seesaws make friends fly 🍂');
+  { post('h',900,GROUND,80); post('h',1010,GROUND,80); plank('h',955,GROUND-80,180); pig(955,GROUND); }
   { crate('s',1150,GROUND,56); plank('w',1150,GROUND-56,330); pig(1290,GROUND-78); }
-  { post('h',920,GROUND,80); post('h',1030,GROUND,80); plank('h',975,GROUND-80,180); pig(975,GROUND); }
+  { crate('s',1400,GROUND,54); crate('s',1400,GROUND-54,54);          // diving board
+    const b=plank('w',1400,GROUND-108,150); pig(1445,b); }
 
   L('leaf-pile lodge','fzzff','the lodge is now a cuddle pile 🍁');
   { post('w',960,GROUND,110); post('w',1160,GROUND,110); const r=plank('w',1060,GROUND-110,280);
     pig(1060,GROUND);
     crate('h',1010,r,50); crate('h',1110,r,50); const t=plank('h',1060,r-50,170); pig(1060,t); }
-  pig(1345,GROUND);
+  crate('h',1310,GROUND,50); crate('h',1365,GROUND,50);
+  { const t=crate('h',1338,GROUND-50,50); pig(1338,t); }              // leaf pile
+  pig(1480,GROUND);
 
   L('acorn attic','zzff','sneaky bunnies find every nook 🌰');
-  { post('h',1140,GROUND,110);                                        // weak hay beam — break it!
-    post('s',1320,GROUND,110);
-    plank('s',1230,GROUND-110,260);                                   // stone roof
-    pig(1230,GROUND);                                                 // tucked inside
-    pig(1230,GROUND-132); }                                           // napping on the roof
+  { post('h',1150,GROUND,110);                                        // weak hay beam — break it!
+    post('s',1330,GROUND,110);
+    plank('s',1240,GROUND-110,260);                                   // stone roof
+    pig(1240,GROUND);                                                 // tucked inside
+    pig(1240,GROUND-132); }                                           // napping on the roof
+  { post('w',1420,GROUND,56); post('w',1472,GROUND,56);               // garden bench
+    const b=plank('w',1446,GROUND-56,110); pig(1446,b); }
+  crate('s',1540,GROUND,44);                                          // acorn
 
   /* -- dusk 13-15 -- */
-  L('dusk knock-knock','bff','biggie says hello very sincerely 🌆');
-  { crate('s',1060,GROUND,54); crate('s',1060,GROUND-54,54); crate('s',1060,GROUND-108,54);
-    pig(1150,GROUND); }
-  { const t=crate('h',1330,GROUND,56); pig(1330,t); }
+  L('dusk knock-knock','bfff','biggie says hello very sincerely 🌆');
+  { crate('s',1030,GROUND,54); crate('s',1030,GROUND-54,54);          // gate columns, wide doorway
+    crate('s',1180,GROUND,54); crate('s',1180,GROUND-54,54);
+    plank('s',1105,GROUND-108,260);                                   // stone lintel
+    pig(1105,GROUND); }                                               // under the gate
+  pig(1300,GROUND);
+  post('w',1350,GROUND,90); crate('h',1350,GROUND-90,36);             // lantern
+  { const t=crate('h',1450,GROUND,56); pig(1450,t); }
 
   L('starlit bunker','bzfb','no bunker can keep a hug out ⭐');
+  crate('h',990,GROUND,44); crate('h',990,GROUND-44,44);              // sandbags
   { crate('s',1080,GROUND,54); crate('s',1080,GROUND-54,54);
     crate('s',1300,GROUND,54); crate('s',1300,GROUND-54,54);
-    plank('h',1190,GROUND-108,300);                                   // hay roof — thump it
+    const r = plank('h',1190,GROUND-108,300);                         // hay roof — thump it
     pig(1190,GROUND);
-    pig(1080,GROUND-108-22); }
+    pig(1080,r); }
+  { crate('s',1440,GROUND,54); const t=crate('w',1440,GROUND-54,48); pig(1440,t); }  // turret
 
   L('twilight towers','bzfzf','twilight is for tower cuddles 💜');
+  crate('w',790,GROUND,50); crate('h',790,GROUND-50,50);              // little cairn
   { let b=GROUND; b=crate('w',980,b,56); b=crate('w',980,b,56); }
   { let b=GROUND; b=crate('w',1360,b,56); b=crate('w',1360,b,56); }
-  plank('w',1170,GROUND-112,430);                                     // bridge across both towers
-  pig(1170,GROUND-134);                                               // on the bridge
-  pig(1170,GROUND);                                                   // under the bridge
+  { const br=plank('w',1170,GROUND-112,430);                          // bridge across both towers
+    pig(1170,br); crate('h',1050,br,44); crate('h',1290,br,44); }
+  pig(1170,GROUND);
   pig(880,GROUND); pig(1460,GROUND);
 
   /* -- night 16-18 -- */
   L('moonlit meadow','fzbz','moonlight naps, moonlight hugs 🌙');
-  { const t=table('w',920,GROUND,130,90); pig(920,GROUND); }
+  { const t=table('w',920,GROUND,130,90); pig(920,GROUND); crate('h',878,t,40); }
+  crate('h',1090,GROUND,40);
   { let b=GROUND; b=crate('w',1180,b,56); b=crate('w',1180,b,56); b=crate('h',1180,b,56); pig(1180,b); }
-  crate('s',1400,GROUND,54); crate('s',1400,GROUND-54,54); pig(1500,GROUND);
+  post('w',1290,GROUND,80); crate('h',1290,GROUND-80,34);             // lantern
+  { crate('s',1360,GROUND,54); crate('s',1360,GROUND-54,54);          // double wall + cap
+    crate('s',1414,GROUND,54); crate('s',1414,GROUND-54,54);
+    plank('s',1387,GROUND-108,130); }
+  pig(1540,GROUND);
 
   L('snowfort','bbzzf','the fort surrendered to fluff ❄️');
-  { crate('s',1000,GROUND,54); crate('s',1000,GROUND-54,54);
+  crate('h',870,GROUND,44);                                           // snow drift
+  { crate('h',1000,GROUND,54); crate('h',1000,GROUND-54,54);          // snow door — smash it open
     crate('s',1240,GROUND,54); crate('s',1240,GROUND-54,54);
     plank('s',1120,GROUND-108,300);
     pig(1120,GROUND);
     crate('h',1100,GROUND-130,50); crate('h',1150,GROUND-130,50);
-    pig(1125,GROUND-180);
-    pig(1400,GROUND); }
+    pig(1125,GROUND-180); }
+  { crate('s',1400,GROUND,54); const t=crate('w',1400,GROUND-54,50); pig(1400,t); }  // east tower
+  pig(1520,GROUND);
 
-  L('the grand cuddle castle','fzbzbf','every piglet hugged! the whole meadow cheers 🐰💗🐷');
-  { let b=GROUND; b=crate('s',920,b,54); b=crate('w',920,b,54); pig(920,b); }
-  { let b=GROUND; b=crate('s',1420,b,54); b=crate('w',1420,b,54); pig(1420,b); }
-  { post('w',1080,GROUND,100); post('w',1260,GROUND,100); const r=plank('w',1170,GROUND-100,290);
-    pig(1170,GROUND);
-    crate('h',1170,r,50); pig(1170,r-50); }
-  pig(1000,GROUND);
+  L('the grand cuddle castle','fzbzbff','every piglet hugged! the whole meadow cheers 🐰💗🐷');
+  { let b=GROUND; b=crate('s',890,b,54); b=crate('s',890,b,54); b=crate('w',890,b,54); pig(890,b); }  // west tower
+  crate('s',955,GROUND,44);                                           // castle wall
+  pig(1010,GROUND);
+  crate('h',1052,GROUND,44);
+  { post('w',1110,GROUND,100); post('w',1270,GROUND,100); const r=plank('w',1190,GROUND-100,290);     // the gate
+    pig(1190,GROUND);
+    const t=crate('h',1190,r,50); pig(1190,t); }
+  pig(1350,GROUND);
+  crate('h',1400,GROUND,44);
+  { let b=GROUND; b=crate('s',1480,b,54); b=crate('s',1480,b,54); b=crate('w',1480,b,54); pig(1480,b); } // east tower
 
   return Ls;
 }
@@ -295,7 +344,7 @@ function handlePair(a,b){
       power *= (k==='b' ? (other.plugin.thumping?2.3:1.7) : (other.plugin.dashed?1.35:1));
     } else power *= 0.72;
     const mat = MATS[body.plugin.m];
-    if(power > mat.brk) breakBlock(body);
+    if(power > mat.brk) breakBlock(body, other.velocity);
     else if(rel > 3.2 && t - (body.plugin.lastThud||0) > 0.15){ body.plugin.lastThud = t; sfx.thud(rel); }
   }
   if((a.label==='bunny'||b.label==='bunny') && rel>4){
@@ -310,16 +359,37 @@ function wakeAround(x,y,r){
     if(d < r) Sleeping.set(bd,false);
   }
 }
-function breakBlock(body){
+function breakBlock(body, impactVel){
   const i = blocks.indexOf(body);
   if(i<0) return;
   blocks.splice(i,1);
   Composite.remove(world, body);
-  const m = MATS[body.plugin.m];
-  puff(body.position.x, body.position.y, m.fill, 12);
+  const m = MATS[body.plugin.m], p = body.plugin;
+  puff(body.position.x, body.position.y, m.fill, 8);
   sfx.crack();
+  // real debris: broken pieces keep flying, shove blocks and hug piglets
+  if(!p.frag && debrisCount() < 26){
+    const n = (p.w*p.h > 5200) ? 4 : 3;
+    for(let k=0;k<n;k++){
+      const fw = Math.max(13, p.w*(0.3+Math.random()*0.22));
+      const fh = Math.max(13, p.h*(0.3+Math.random()*0.22));
+      const fx = body.position.x + (Math.random()-0.5)*p.w*0.5;
+      const fy = body.position.y + (Math.random()-0.5)*p.h*0.5;
+      const f = Bodies.rectangle(fx, fy, fw, fh, {
+        angle: body.angle + (Math.random()-0.5)*0.6, density:m.density, friction:0.7, restitution:0.12, label:'block'
+      });
+      f.plugin = {m:p.m, w:fw, h:fh, frag:true, dieAt: t + 3.5 + Math.random()*2, seed:Math.random()*9};
+      Body.setVelocity(f, {
+        x: body.velocity.x + (impactVel ? impactVel.x*0.4 : 0) + (Math.random()-0.5)*4,
+        y: body.velocity.y + (impactVel ? impactVel.y*0.4 : 0) + (Math.random()-0.5)*3 - 1.2
+      });
+      Body.setAngularVelocity(f, (Math.random()-0.5)*0.3);
+      blocks.push(f); Composite.add(world, f);
+    }
+  }
   wakeAround(body.position.x, body.position.y, 160);
 }
+function debrisCount(){ let c=0; for(const b of blocks) if(b.plugin.frag) c++; return c; }
 function hug(pigB, bun){
   if(pigB.plugin.hugged) return;
   pigB.plugin.hugged = true;
@@ -347,7 +417,7 @@ function buildLevel(n){
   blocks=[]; piglets=[]; particles=[]; floaters=[]; sitters=[];
   curTrail=[]; prevTrail=[]; activeBunny=null; pull=null;
   hugged=0; winT=0; restTimer=0;
-  assist = Math.min(2, fails[n]||0);
+  assist = Math.min(3, (fails[n]||0)*2);
   // ground
   Composite.add(world, Bodies.rectangle(WW/2, GROUND+42, WW+900, 84, {isStatic:true, friction:0.95, restitution:0, label:'ground'}));
   // blocks
@@ -426,7 +496,7 @@ function retireBunny(){
   // nuzzle rule: a bunny resting near a piglet sneaks over for a hug
   for(let i=piglets.length-1;i>=0;i--){
     const p = piglets[i];
-    if(Math.hypot(p.position.x-x, p.position.y-y) < 92) hug(p, b);
+    if(Math.hypot(p.position.x-x, p.position.y-y) < 115) hug(p, b);
   }
   Composite.remove(world, b);
   if(x>60 && x<WW-30 && y > camTop && y < GROUND+10)
@@ -450,6 +520,14 @@ function stepPlay(){
   for(let i=piglets.length-1;i>=0;i--){
     const p = piglets[i];
     if(p.position.y > GROUND+80 || p.position.x<-40 || p.position.x>WW+60) hug(p,null);
+  }
+  // debris fades away after a few seconds
+  for(let i=blocks.length-1;i>=0;i--){
+    const b = blocks[i];
+    if(b.plugin.frag && (t > b.plugin.dieAt || b.position.y > GROUND+120 || b.position.x<-60 || b.position.x>WW+80)){
+      puff(b.position.x, b.position.y, MATS[b.plugin.m].fill, 3);
+      blocks.splice(i,1); Composite.remove(world, b);
+    }
   }
   // win / fail checks
   if(winT && t > winT && state==='play'){
